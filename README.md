@@ -1,100 +1,71 @@
-# ORCA Context Handoff 3.0
+# ORCA Context Handoff
 
-Salvamento e retomada de projetos entre sessões de agentes no Orca, agora com **controlador Python executável**. O objetivo é salvar o trabalho, abrir o próximo agente, confirmar a leitura do estado e encerrar exclusivamente o terminal da origem.
+[Português](README.pt-BR.md) · [Architecture](docs/ARCHITECTURE.md) · [Reproducible demo](docs/DEMO.md) · [Contributing](CONTRIBUTING.md)
 
-## O que mudou
+Reliable context handoff, checkpointing, and session recovery for AI coding agents, including Claude Code and Codex.
 
-A versão anterior era somente instrução. Esta versão adiciona scripts de monitoramento, máquina de estados durável, verificação de checkpoints/workspace, abertura pelo Orca, confirmação do sucessor e fechamento condicionado da origem. Não usa LLM para vigiar.
+[![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](skills/orca-context-handoff/scripts/handoff.py)
 
-**Implementado e testado localmente; ainda exige instalação e teste na sua versão do Orca.** Os testes simulam Orca/LLM, sem chamadas pagas. Não afirmar que seu PC já foi atualizado pelo simples push no GitHub.
+ORCA preserves task state outside a conversation and coordinates a verified successor handshake before transferring write access. The Python 3.0.0 controller uses only the standard library. This is an early-stage public project; real Orca/Claude Code installations still require host-specific validation.
 
-## Limites para todos os agentes
+## Try it without an account
 
-| Contexto corrente | Procedimento |
-| --- | --- |
-| 400 mil | Pedir checkpoint |
-| 450 mil | Solicitar handoff e parar novas alterações de produto |
-| Por volta de 500 mil | Alvo para completar a transferência |
-| 600 mil | Teto absoluto da política |
+Requires Python 3.10+ and Git. From a fresh checkout:
 
-Mesma regra para Claude, Codex, Gemini, maestro, workers e subagentes registrados. Janelas menores e reserva de execução antecipam esses valores. O pedido chega em 450 mil para haver espaço para salvar e fazer o handshake. O runtime não garante que uma resposta grande nunca ultrapasse um teto entre amostras. Cota/créditos não são contexto e não se renovam abrindo conversa nova.
-
-[Política e fórmula](skills/orca-context-handoff/references/limits.md).
-
-## Fluxo implementado
-
-1. O controlador acompanha telemetria vinculada à sessão e solicita checkpoint/transição.
-2. A origem grava e relê STATUS.md e RESUME.md; verifica processos e libera a escrita.
-3. O controlador valida hashes e abre o próximo agente no mesmo workspace, com instruções de retomada.
-4. O destino lê o checkpoint e confirma accept, ainda sem editar.
-5. O controlador confirma a identidade e fecha o terminal da origem.
-6. Só após confirmação do fechamento libera o sucessor para continuar.
-
-Se faltar checkpoint, houver dependentes, timeout, divergência ou encerramento não confirmado, mantém a transferência bloqueada. Não abre sessões repetidamente nem fecha o projeto inteiro.
-
-## Instalar no Orca
-
-Baixe por Code → Download ZIP. Copie a pasta completa `skills/orca-context-handoff` para:
-
-| Host | Destino no projeto |
-| --- | --- |
-| Codex e Antigravity | `.agents/skills/orca-context-handoff/` |
-| Claude Code | `.claude/skills/orca-context-handoff/` |
-
-Para usar o maestro, copie também `skills/orca-maestro` para os diretórios correspondentes. Compare instalações existentes antes de substituir. Mantenha cópias da mesma skill equivalentes e escolha um caminho estável para o helper do controlador.
-
-Depois, siga **[instalação e ativação do controlador](skills/orca-context-handoff/references/automatico.md)**. São necessários Python 3.10+, Git local, Orca CLI, configuração do modelo/argv, um terminal exclusivo para o vigia e registro dos agentes. Não existem nomes de modelos universais embutidos; use os realmente disponíveis e permitidos no seu host.
-
-### Compatibilidade real desta versão
-
-| Host | Medição de contexto | Controle durante a troca |
-| --- | --- | --- |
-| Claude Code | Adaptador statusline + registro da sessão | Guard PreToolUse e handshake |
-| Codex CLI | Rollout token_count por sessão | Gate cooperativo e handshake |
-| Gemini CLI / Antigravity / outros | Entrada normalizada por adaptador local | Gate cooperativo e handshake; sem medidor nativo validado neste pacote |
-
-O launcher aceita comandos verificados de qualquer agente, mas **não inventa telemetria** nem controla uma interface Antigravity sem adaptador. Sem dados confiáveis, informar modo assistido; gate retorna PARAR. Os adaptadores precisam ser testados no host instalado.
-
-## Pedido para instalar e ativar
-
-```text
-Instale/atualize orca-context-handoff 3.0 deste repositório neste projeto.
-Leia references/automatico.md. Preserve configurações existentes.
-Configure os comandos/modelos reais de cada agente, sem bypass de permissões.
-Ative o controlador num terminal separado e registre maestro e workers com
-telemetria real. Teste a transição em projeto descartável com limites sintéticos,
-sem alterar medições do projeto real. Mostre os eventos gravados, a abertura
-do sucessor, o ACK, o fechamento exclusivo da origem e a retomada.
-Só declare automatic_validated após esse teste no host real.
-Se um host não expuser telemetria, informe exatamente a integração faltante.
-```
-
-## Acompanhar salvamentos
-
-- `.context-handoff/<session-id>/STATUS.md`: estado, decisões, pendências e próximo passo.
-- `.context-handoff/<session-id>/RESUME.md`: instruções de retomada.
-- `.orca/handoff/events.jsonl`: eventos do controlador.
-- `.orca/audit/handoffs/CONTROLLER.md`: índice legível com horários.
-- `handoff.py --root "<projeto>" status`: sessões e estados.
-
-Sem controlador, ainda é possível usar a skill manualmente: `$orca-context-handoff` no Codex, `/orca-context-handoff` no Claude ou pedido explícito no Antigravity. Salvar também após entregas e etapas relevantes, sem depender só dos tokens.
-
-## Validação
-
-```powershell
+```bash
+git clone https://github.com/IsmaelCaetano/orca-context-handoff.git
+cd orca-context-handoff
 python -m unittest discover -s tests -v
+python examples/handoff_demo.py --output ../orca-demo
 ```
 
-Testes incluem transição completa de estados, processo real aguardando liberação, falhas de criação/fechamento, ACK ausente, hashes divergentes, telemetria Claude/Codex, janelas menores e quoting de caminhos. Orca e agentes LLM são simulados. O teste não substitui homologação em Windows/Orca.
+Use a new output directory. The demo creates an isolated Git workspace and two real Python worker processes. **Orca, LLM agents and token observations are simulated.** No API keys, paid calls, installed hooks or production data. Inspect `../orca-demo/DEMO_RESULT.json` and `../orca-demo/.orca/handoff/events.jsonl`.
 
-## Referências
+## What is implemented
 
-- [Skill principal](skills/orca-context-handoff/SKILL.md)
-- [Automação e instalação](skills/orca-context-handoff/references/automatico.md)
-- [Limites globais](skills/orca-context-handoff/references/limits.md)
-- [Detalhes por plataforma](skills/orca-context-handoff/references/platforms.md)
-- [Script do controlador](skills/orca-context-handoff/scripts/handoff.py)
-- [Modelo de checkpoint](skills/orca-context-handoff/assets/checkpoint.md)
-- [Maestro e roteamento](ORCA_MAESTRO.md)
+- Atomic checkpoint/state writes, SHA-256 checkpoint and workspace validation.
+- A durable controller state machine, successor acknowledgement and source-terminal identity checks.
+- Transfer blocked on missing checkpoints, changed files, missing acknowledgement or unconfirmed terminal closure.
+- Claude Code statusline/PreToolUse adapter and Codex rollout adapter, covered with synthetic inputs.
+- Local audit events, generation caps and recovery after a narrowly defined controller crash.
+- Portable instructions for manual continuity and task-based multi-agent orchestration.
 
-Inspiração: [Jhonatan-de-Souza/KillTheContext](https://github.com/Jhonatan-de-Souza/KillTheContext). Implementação escrita independentemente. Os checkpoints não substituem backup do código; permissões e credenciais não migram automaticamente.
+The controller serializes its state with an OS lock. Agent cooperation and normal host permissions remain necessary; this is not a sandbox or a repository-wide product-file lock.
+
+## Context and quota are different
+
+| Signal | Meaning | Runtime support |
+|---|---|---|
+| Active context | Current conversation occupancy vs effective capacity | Claude/Codex adapters; host validation required |
+| Subscription quota | Provider plan allowance, reset window or credits | No quota poller/provider failover in this controller |
+| Cumulative billed tokens | Accounting across requests | Never used as context occupancy |
+
+For a 1M effective window, policy checkpoints at 400k and requests handoff at 450k, targeting completion around 500k with a 600k ceiling. Smaller windows advance these thresholds. These are project policy values, not official provider limits or a guarantee between telemetry samples. Missing/stale telemetry blocks the cooperative gate. See [limits](skills/orca-context-handoff/references/limits.md).
+
+## Install into an agent host
+
+Copy the complete `skills/orca-context-handoff` directory into your project's `.claude/skills/` for Claude Code or `.agents/skills/` for Codex/Antigravity. Keep existing settings and installations. Python, Git and a compatible Orca CLI are needed for the controller; skill-only manual checkpoints can be used separately.
+
+Follow [controller setup](skills/orca-context-handoff/references/automatico.md), verify the installed Orca command contract, and configure explicit allowed agent argv. Do not copy hypothetical model names. Existing statuslines are preserved; compose manually where needed. There is no automatic activation just by downloading this repository.
+
+## Compatibility and limitations
+
+| Host / behavior | Status |
+|---|---|
+| Claude Code | Adapter code and synthetic tests; no live host validation in this preparation |
+| Codex CLI | Rollout/session matching code and synthetic tests |
+| Gemini / Antigravity / other providers | Manual protocol or explicit normalized adapter input; no validated native telemetry adapter here |
+| Automatic successor | Same configured agent; fresh conversation |
+| Switching providers on quota exhaustion | Orchestration guidance only; executable controller does not implement it |
+| Concurrent independent workers | Separate worktrees recommended; changed workspace blocks an in-progress transfer |
+| Windows / Orca terminal closure | Integration contract requires confirmation on the installed host |
+
+Checkpoints are not a backup of uncommitted code. Ignored files and runtime state are excluded from the workspace digest; never store checkpoints or transcripts publicly without review.
+
+## Documentation and project status
+
+[Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Maestro](ORCA_MAESTRO.md) · [Third-party provenance](docs/PROVENANCE.md)
+
+Original project work is available under the [MIT License](LICENSE), added with the owner's approval. Third-party materials retain their own terms; see [provenance](docs/PROVENANCE.md).
+
+Inspiration: [KillTheContext](https://github.com/Jhonatan-de-Souza/KillTheContext). The existing repository describes the implementation as independently written; see the provenance review limitations.
